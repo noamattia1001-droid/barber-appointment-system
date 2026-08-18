@@ -1,0 +1,12 @@
+node_modules/
+data/auth_info/
+data/.wa_version.json
+data/appointments.json
+data/pdfs/
+data/bot-images/
+data/bot-videos/
+.env
+.env.local
+.DS_Store
+*.log
+.vercel/

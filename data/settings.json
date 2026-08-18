@@ -1,0 +1,11 @@
+{
+  "shopName": "המספרה שלי",
+  "barberName": "הספר",
+  "barberPhone": "",
+  "openHour": 9,
+  "closeHour": 17,
+  "slotMinutes": 30,
+  "workDays": [0, 1, 2, 3, 4],
+  "closedDates": [],
+  "adminPassword": "1001"
+}

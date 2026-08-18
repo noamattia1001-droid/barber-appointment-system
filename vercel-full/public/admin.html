@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>ניהול תורים</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Heebo',sans-serif;
+    background:linear-gradient(135deg,#0f0f1e,#1a1a2e);
+    color:#fff;min-height:100vh;padding:16px;
+  }
+  .wrap{max-width:1100px;margin:0 auto}
+  .topbar{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:12px 0 20px;flex-wrap:wrap;gap:10px;
+  }
+  .title{font-size:22px;font-weight:900;display:flex;align-items:center;gap:10px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{
+    padding:9px 16px;border:none;border-radius:10px;
+    font-family:inherit;font-weight:700;cursor:pointer;font-size:14px;
+    transition:.15s;
+  }
+  .btn-primary{background:linear-gradient(135deg,#ffd700,#ff9500);color:#1a1a2e}
+  .btn-ghost{background:rgba(255,255,255,.06);color:#fff;border:1px solid rgba(255,255,255,.12)}
+  .btn-danger{background:#dc2626;color:#fff}
+  .btn:hover{transform:translateY(-1px)}
+
+  .grid{display:grid;grid-template-columns:320px 1fr;gap:16px}
+  @media (max-width:800px){.grid{grid-template-columns:1fr}}
+
+  .card{
+    background:rgba(255,255,255,.04);
+    border:1px solid rgba(255,255,255,.08);
+    border-radius:16px;padding:20px;
+    backdrop-filter:blur(20px);
+  }
+  .card h3{font-size:15px;margin-bottom:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px}
+  .stat{
+    text-align:center;padding:14px 8px;
+    background:rgba(255,255,255,.04);border-radius:12px;
+    border:1px solid rgba(255,255,255,.08);
+  }
+  .stat-value{font-size:24px;font-weight:900;color:#ffd700}
+  .stat-label{font-size:11px;color:rgba(255,255,255,.6);margin-top:2px}
+
+  .filters{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .chip{
+    padding:6px 14px;border-radius:20px;font-size:13px;cursor:pointer;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);
+    transition:.15s;
+  }
+  .chip.active{background:linear-gradient(135deg,#ffd700,#ff9500);color:#1a1a2e;font-weight:700}
+
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:10px 8px;text-align:right;font-size:14px;border-bottom:1px solid rgba(255,255,255,.06)}
+  th{font-weight:700;color:rgba(255,255,255,.6);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+  tr:hover td{background:rgba(255,255,255,.02)}
+  .badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700}
+  .badge-ok{background:rgba(34,197,94,.15);color:#4ade80}
+  .badge-cancel{background:rgba(220,38,38,.15);color:#f87171}
+  .badge-past{background:rgba(255,255,255,.06);color:rgba(255,255,255,.5)}
+
+  .empty{text-align:center;padding:40px;color:rgba(255,255,255,.5);font-size:14px}
+
+  .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .settings-grid label{display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:4px}
+  .settings-grid input{
+    width:100%;padding:9px 12px;background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:8px;
+    font-family:inherit;font-size:14px;outline:none;
+  }
+  .settings-grid input:focus{border-color:#ffd700}
+
+  .toast{
+    position:fixed;bottom:20px;right:20px;
+    background:rgba(34,197,94,.95);color:#fff;
+    padding:10px 18px;border-radius:10px;
+    opacity:0;transform:translateY(20px);transition:.3s;
+    font-weight:500;
+  }
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast.err{background:rgba(220,38,38,.95)}
+
+  .public-url{
+    background:rgba(255,215,0,.08);border:1px dashed rgba(255,215,0,.3);
+    padding:12px;border-radius:10px;font-family:monospace;font-size:12px;
+    color:#ffd700;text-align:center;user-select:all;
+    word-break:break-all;
+  }
+
+  .cloud-note{
+    padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.5;
+    margin-top:10px;
+  }
+  .cloud-note.warn{background:rgba(251,146,60,.1);border:1px solid rgba(251,146,60,.3);color:#fdba74}
+  .cloud-note.ok{background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.3);color:#86efac}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="title">💇 ניהול תורים <span id="shopName" style="font-weight:400;color:rgba(255,255,255,.5);font-size:15px"></span></div>
+    <div class="actions">
+      <button class="btn btn-primary" onclick="exportExcel()">📊 ייצא לאקסל</button>
+      <button class="btn btn-ghost" onclick="location.href='/'">👁️ עמוד לקוחות</button>
+      <button class="btn btn-ghost" onclick="logout()">יציאה</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-value" id="statToday">0</div><div class="stat-label">היום</div></div>
+    <div class="stat"><div class="stat-value" id="statTotal">0</div><div class="stat-label">סה"כ פעילים</div></div>
+    <div class="stat"><div class="stat-value" id="statCancel">0</div><div class="stat-label">בוטלו</div></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h3>🔗 קישור להזמנת תור</h3>
+        <div class="public-url" id="publicUrl">טוען...</div>
+        <button class="btn btn-ghost" style="width:100%;margin-top:10px" onclick="copyUrl()">📋 העתק קישור</button>
+        <button class="btn btn-ghost" style="width:100%;margin-top:6px" onclick="shareWA()">📱 שתף בוואטסאפ</button>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>⚙️ הגדרות</h3>
+        <div class="settings-grid">
+          <div><label>שם המספרה</label><input id="setShop"/></div>
+          <div><label>שם הספר</label><input id="setBarber"/></div>
+          <div><label>טלפון הספר</label><input id="setPhone" placeholder="050..."/></div>
+          <div><label>אורך תור (דק')</label><input type="number" id="setSlot" min="5" max="120"/></div>
+          <div><label>שעת פתיחה</label><input type="number" id="setOpen" min="0" max="23"/></div>
+          <div><label>שעת סגירה</label><input type="number" id="setClose" min="0" max="23"/></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="saveSettings()">שמור</button>
+      </div>
+
+      <div id="persistNote" class="cloud-note warn" style="display:none">
+        ⚠️ אחסון זמני (in-memory). כדי להפעיל אחסון קבוע:<br>
+        Vercel Dashboard → Storage → Create KV → Connect
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>📅 תורים</h3>
+      <div class="filters">
+        <div class="chip active" data-filter="upcoming">קרובים</div>
+        <div class="chip" data-filter="today">היום</div>
+        <div class="chip" data-filter="all">הכל</div>
+        <div class="chip" data-filter="canceled">בוטלו</div>
+      </div>
+      <div id="apptsArea"><div class="empty">טוען...</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let allAppts = [];
+let currentFilter = 'upcoming';
+
+function toast(msg, isErr=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.toggle('err', isErr);
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+async function loadAppts() {
+  const r = await fetch('/api/appointments');
+  if (!r.ok) { if (r.status === 401) location.href = '/login'; return; }
+  allAppts = await r.json();
+  renderAppts();
+}
+async function loadStats() {
+  const r = await fetch('/api/stats');
+  if (!r.ok) return;
+  const s = await r.json();
+  document.getElementById('statToday').textContent = s.today;
+  document.getElementById('statTotal').textContent = s.total;
+  document.getElementById('statCancel').textContent = s.canceled;
+  const note = document.getElementById('persistNote');
+  if (s.persistent === false) {
+    note.style.display = 'block';
+    note.className = 'cloud-note warn';
+    note.innerHTML = '⚠️ אחסון זמני (in-memory) - עלול להתאפס. להפעלת אחסון קבוע:<br>Vercel Dashboard → Storage → Create KV → Connect';
+  } else if (s.persistent === true) {
+    note.style.display = 'block';
+    note.className = 'cloud-note ok';
+    note.innerHTML = '✅ אחסון קבוע (Vercel KV) פעיל';
+  }
+}
+async function loadSettings() {
+  const r = await fetch('/api/settings');
+  if (!r.ok) return;
+  const s = await r.json();
+  document.getElementById('shopName').textContent = '· ' + (s.shopName || '');
+  document.getElementById('setShop').value = s.shopName || '';
+  document.getElementById('setBarber').value = s.barberName || '';
+  document.getElementById('setPhone').value = s.barberPhone || '';
+  document.getElementById('setSlot').value = s.slotMinutes || 30;
+  document.getElementById('setOpen').value = s.openHour ?? 9;
+  document.getElementById('setClose').value = s.closeHour ?? 17;
+}
+
+function loadPublicUrl() {
+  document.getElementById('publicUrl').textContent = location.origin;
+}
+
+function renderAppts() {
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const nowKey = today + 'T' + now.toTimeString().slice(0,5);
+  let list = [...allAppts];
+
+  if (currentFilter === 'upcoming') {
+    list = list.filter(a => a.status !== 'canceled' && (a.date + 'T' + a.time) >= nowKey);
+    list.sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
+  } else if (currentFilter === 'today') {
+    list = list.filter(a => a.date === today && a.status !== 'canceled');
+    list.sort((a,b) => a.time.localeCompare(b.time));
+  } else if (currentFilter === 'canceled') {
+    list = list.filter(a => a.status === 'canceled');
+  } else {
+    list.sort((a,b) => (b.date+b.time).localeCompare(a.date+a.time));
+  }
+
+  const container = document.getElementById('apptsArea');
+  if (!list.length) {
+    container.innerHTML = '<div class="empty">אין תורים להצגה</div>';
+    return;
+  }
+  const rows = list.map(a => {
+    const isPast = (a.date + 'T' + a.time) < nowKey;
+    const badge = a.status === 'canceled' ? '<span class="badge badge-cancel">בוטל</span>' :
+      isPast ? '<span class="badge badge-past">עבר</span>' : '<span class="badge badge-ok">מאושר</span>';
+    const cancelBtn = a.status === 'canceled' || isPast ? '' :
+      `<button class="btn btn-danger" style="padding:5px 10px;font-size:12px" onclick="cancelAppt('${a.id}')">בטל</button>`;
+    return `<tr>
+      <td>${a.date}</td>
+      <td><b>${a.time}</b></td>
+      <td>${escapeHtml(a.name)}</td>
+      <td><a href="https://wa.me/972${a.phone.replace(/^0/,'')}" target="_blank" style="color:#ffd700;text-decoration:none">${a.phone}</a></td>
+      <td>${escapeHtml(a.service || 'תספורת')}</td>
+      <td>${badge}</td>
+      <td>${cancelBtn}</td>
+    </tr>`;
+  }).join('');
+  container.innerHTML = `<table>
+    <thead><tr><th>תאריך</th><th>שעה</th><th>שם</th><th>טלפון</th><th>שירות</th><th>סטטוס</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+async function cancelAppt(id) {
+  if (!confirm('לבטל את התור?')) return;
+  const r = await fetch(`/api/appointments/${id}`, { method: 'DELETE' });
+  if (r.ok) { toast('בוטל'); loadAppts(); loadStats(); }
+  else toast('שגיאה', true);
+}
+
+async function saveSettings() {
+  const body = {
+    shopName: document.getElementById('setShop').value,
+    barberName: document.getElementById('setBarber').value,
+    barberPhone: document.getElementById('setPhone').value,
+    slotMinutes: parseInt(document.getElementById('setSlot').value) || 30,
+    openHour: parseInt(document.getElementById('setOpen').value) || 9,
+    closeHour: parseInt(document.getElementById('setClose').value) || 17,
+  };
+  const r = await fetch('/api/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (r.ok) { toast('נשמר ✅'); loadSettings(); }
+  else toast('שגיאה', true);
+}
+
+async function exportExcel() {
+  const r = await fetch('/api/export');
+  if (!r.ok) { toast('שגיאה', true); return; }
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `appointments_${Date.now()}.xlsx`;
+  a.click(); URL.revokeObjectURL(url);
+  toast('הורד ✅');
+}
+
+function copyUrl() {
+  navigator.clipboard.writeText(location.origin);
+  toast('הועתק ✅');
+}
+function shareWA() {
+  const msg = `היי! רוצה לקבוע תור? קבע/י כאן: ${location.origin}`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+}
+
+async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  location.href = '/login';
+}
+
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+  c.classList.add('active');
+  currentFilter = c.dataset.filter;
+  renderAppts();
+}));
+
+loadAppts(); loadStats(); loadSettings(); loadPublicUrl();
+setInterval(() => { loadAppts(); loadStats(); }, 15000);
+</script>
+</body>
+</html>
