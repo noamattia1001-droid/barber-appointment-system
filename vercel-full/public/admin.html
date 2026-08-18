@@ -108,7 +108,6 @@
     <div class="title">💇 ניהול תורים <span id="shopName" style="font-weight:400;color:rgba(255,255,255,.5);font-size:15px"></span></div>
     <div class="actions">
       <button class="btn btn-primary" onclick="exportExcel()">📊 ייצא לאקסל</button>
-      <button class="btn btn-ghost" onclick="location.href='/'">👁️ עמוד לקוחות</button>
       <button class="btn btn-ghost" onclick="logout()">יציאה</button>
     </div>
   </div>
@@ -122,10 +121,27 @@
   <div class="grid">
     <div>
       <div class="card">
-        <h3>🔗 קישור להזמנת תור</h3>
-        <div class="public-url" id="publicUrl">טוען...</div>
-        <button class="btn btn-ghost" style="width:100%;margin-top:10px" onclick="copyUrl()">📋 העתק קישור</button>
-        <button class="btn btn-ghost" style="width:100%;margin-top:6px" onclick="shareWA()">📱 שתף בוואטסאפ</button>
+        <h3>📱 חיבור WhatsApp</h3>
+        <div id="waArea" style="text-align:center;padding:14px 0">
+          <div style="font-size:44px;margin-bottom:8px">📲</div>
+          <div style="font-size:14px;font-weight:700;margin-bottom:6px">מוכן להפעלה</div>
+          <div style="font-size:12px;color:rgba(255,255,255,.6);line-height:1.6">
+            הבוט האוטומטי מתקין על המחשב שלך.<br>
+            לאחר ההתקנה: תסרוק את ה-QR פעם אחת,<br>
+            והלקוחות יקבעו תורים לבד דרך וואטסאפ.
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>🤖 איך זה עובד?</h3>
+        <div style="font-size:13px;color:rgba(255,255,255,.75);line-height:1.7">
+          <div style="margin-bottom:8px">1️⃣ הלקוח שולח לך "היי" בוואטסאפ</div>
+          <div style="margin-bottom:8px">2️⃣ הבוט מציג לו את השעות הפנויות</div>
+          <div style="margin-bottom:8px">3️⃣ הוא בוחר תור - מקבל אישור מיידי</div>
+          <div style="margin-bottom:8px">4️⃣ שעה לפני התור - תזכורת אוטומטית</div>
+          <div style="margin-bottom:8px">5️⃣ אתה רואה הכל בדשבורד הזה</div>
+        </div>
       </div>
 
       <div class="card" style="margin-top:16px">
@@ -211,9 +227,7 @@ async function loadSettings() {
   document.getElementById('setClose').value = s.closeHour ?? 17;
 }
 
-function loadPublicUrl() {
-  document.getElementById('publicUrl').textContent = location.origin;
-}
+function loadPublicUrl() { /* no public URL - automation via WhatsApp */ }
 
 function renderAppts() {
   const today = new Date().toISOString().slice(0, 10);

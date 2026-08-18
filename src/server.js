@@ -65,7 +65,8 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 // ─── Pages ───────────────────────────────────────────────────────────────────
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, '../public/index.html')));
+// Root redirects to admin (customer booking now happens via WhatsApp bot, not website)
+app.get('/', (req, res) => res.redirect('/admin'));
 app.get('/admin', requireAuth, (req, res) => res.sendFile(path.join(__dirname, '../public/admin.html')));
 
 // ─── Public Booking APIs ─────────────────────────────────────────────────────
