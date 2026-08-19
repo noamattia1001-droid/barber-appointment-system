@@ -1,14 +1,14 @@
-// Full conversational booking flow via WhatsApp.
-// Customer state stored per JID.
-
+// Conversational booking bot — every message ≤ 10 words, chunked when longer.
 import crypto from 'crypto';
 import { getAppointments, saveAppointments, getSettings } from '../utils/store.js';
 import { generateSlots, isSlotAvailable } from '../booking/slots.js';
 import { sendMessage } from './whatsapp.js';
 
-// In-memory conversation state (per WA JID)
+const MAX_WORDS = 10;
+const CHUNK_DELAY_MS = 450;
+
 const sessions = new Map();
-const SESSION_TTL_MS = 15 * 60 * 1000; // 15 min
+const SESSION_TTL_MS = 15 * 60 * 1000;
 
 function getSession(jid) {
   const s = sessions.get(jid);
@@ -25,161 +25,213 @@ function updateSession(jid, patch) {
   sessions.set(jid, s);
   return s;
 }
-function resetSession(jid) {
-  sessions.delete(jid);
-}
+function resetSession(jid) { sessions.delete(jid); }
 
 function phoneFromJid(jid) {
   const num = jid.split('@')[0];
-  if (num.startsWith('972')) return '0' + num.slice(3);
-  return num;
+  return num.startsWith('972') ? '0' + num.slice(3) : num;
 }
 
-const DAY_NAMES = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
-const MONTH_SHORT = ['ינו','פבר','מרץ','אפר','מאי','יוני','יולי','אוג','ספט','אוק','נוב','דצמ'];
+// ─── Word-count enforcement ──────────────────────────────────────────────────
+function wordCount(text) {
+  return String(text).trim().split(/\s+/).filter(Boolean).length;
+}
 
-function formatDate(dateStr) {
+// Split text into ≤MAX_WORDS chunks along natural line breaks.
+function splitToChunks(text, maxWords = MAX_WORDS) {
+  const chunks = [];
+  const lines = String(text).split('\n');
+  let buffer = '';
+  const bufferWords = () => wordCount(buffer);
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const cand = buffer ? `${buffer}\n${line}` : line;
+    if (wordCount(cand) <= maxWords) {
+      buffer = cand;
+    } else {
+      if (buffer) { chunks.push(buffer); buffer = ''; }
+      // If a single line is itself too long, hard-wrap on words.
+      if (wordCount(line) > maxWords) {
+        const words = line.split(/\s+/).filter(Boolean);
+        let sub = [];
+        for (const w of words) {
+          if (sub.length + 1 > maxWords) { chunks.push(sub.join(' ')); sub = []; }
+          sub.push(w);
+        }
+        if (sub.length) buffer = sub.join(' ');
+      } else {
+        buffer = line;
+      }
+    }
+  }
+  if (buffer) chunks.push(buffer);
+  return chunks.filter(c => c && c.trim());
+}
+
+async function say(from, text) {
+  const chunks = splitToChunks(text);
+  for (let i = 0; i < chunks.length; i++) {
+    try { await sendMessage(from, chunks[i]); }
+    catch (err) { console.error('send fail:', err.message); return; }
+    if (i < chunks.length - 1) {
+      await new Promise(r => setTimeout(r, CHUNK_DELAY_MS));
+    }
+  }
+}
+
+// Convenience: send an array of pre-crafted short messages.
+async function sayMany(from, messages) {
+  for (let i = 0; i < messages.length; i++) {
+    try { await sendMessage(from, messages[i]); }
+    catch (err) { console.error('send fail:', err.message); return; }
+    if (i < messages.length - 1) {
+      await new Promise(r => setTimeout(r, CHUNK_DELAY_MS));
+    }
+  }
+}
+
+// ─── Date/time helpers ───────────────────────────────────────────────────────
+const DAY_SHORT = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+
+function shortDate(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
-  return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
+  return `${DAY_SHORT[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
 }
 
-// Return next N working days as { dateStr, label }
 async function nextWorkingDays(n = 7) {
   const s = await getSettings();
   const list = [];
   const today = new Date();
-  today.setHours(0,0,0,0);
+  today.setHours(0, 0, 0, 0);
   for (let i = 0; i < 14 && list.length < n; i++) {
-    const d = new Date(today.getTime() + i * 24 * 60 * 60 * 1000);
+    const d = new Date(today.getTime() + i * 86400000);
     if (!s.workDays.includes(d.getDay())) continue;
     const dateStr = d.toISOString().slice(0, 10);
     if ((s.closedDates || []).includes(dateStr)) continue;
-    list.push({ dateStr, label: i === 0 ? 'היום' : i === 1 ? 'מחר' : formatDate(dateStr) });
+    let label;
+    if (i === 0) label = 'היום';
+    else if (i === 1) label = 'מחר';
+    else label = shortDate(dateStr);
+    list.push({ dateStr, label });
   }
   return list;
 }
 
-async function menuText() {
+// ─── Flows ────────────────────────────────────────────────────────────────────
+async function showMenu(from) {
   const s = await getSettings();
-  return (
-    `שלום 👋 ברוכ/ה הבא/ה ל${s.shopName || 'מספרה שלנו'}\n\n` +
-    `בחר/י אפשרות (השב/י במספר):\n` +
-    `1️⃣ קביעת תור\n` +
-    `2️⃣ התורים שלי\n` +
-    `3️⃣ ביטול תור\n` +
-    `4️⃣ שעות פתיחה`
-  );
+  await sayMany(from, [
+    `היי! ${s.shopName || 'המספרה'} ✂️`,
+    'מה תרצה?',
+    '1 · קבע תור',
+    '2 · התורים שלי',
+    '3 · בטל תור',
+  ]);
 }
 
-async function sendDateOptions(from) {
-  const days = await nextWorkingDays(7);
+async function askDate(from) {
+  const days = await nextWorkingDays(6);
   if (!days.length) {
-    await sendMessage(from, 'לא נמצאו ימי עבודה בשבועיים הקרובים 😕');
-    return null;
+    await say(from, 'אין ימי עבודה קרובים 😕');
+    return;
   }
-  const lines = days.map((d, i) => `${i + 1}. ${d.label}`).join('\n');
-  await sendMessage(from,
-    `📅 מתי נוח לך?\n\n${lines}\n\n(השב/י במספר, או "חזרה" לתפריט)`);
+  const listLines = days.map((d, i) => `${i + 1} · ${d.label}`);
+  // Send date list in chunks of ~4 lines to stay short
+  await sayMany(from, [
+    'בחר תאריך 📅',
+    listLines.slice(0, 3).join('\n'),
+    ...(listLines.length > 3 ? [listLines.slice(3).join('\n')] : []),
+  ]);
   updateSession(from, { step: 'awaiting_date', data: { days } });
-  return days;
 }
 
-async function sendSlotOptions(from, dateStr) {
+async function askSlot(from, dateStr) {
   const result = await generateSlots(dateStr);
   if (result.closed) {
-    await sendMessage(from, `${result.reason} 😔\nשלח/י "1" לבחירת תאריך אחר.`);
-    return null;
+    await sayMany(from, ['סגור ביום זה 😔', 'שלח "1" לתאריך אחר']);
+    return;
   }
   const available = result.slots.filter(s => s.available);
   if (!available.length) {
-    await sendMessage(from, `אין תורים פנויים ב-${formatDate(dateStr)} 😔\nשלח/י "1" לבחירת תאריך אחר.`);
-    return null;
+    await sayMany(from, ['אין תורים פנויים 😔', 'שלח "1" לתאריך אחר']);
+    return;
   }
-  // Group by hour for readability
-  const lines = available.map((s, i) => `${i + 1}. ${s.time}`).join('\n');
-  await sendMessage(from,
-    `🕐 שעות פנויות ב-${formatDate(dateStr)}:\n\n${lines}\n\n(השב/י במספר, או "חזרה")`);
+  const label = shortDate(dateStr);
+  await say(from, `שעות פנויות · ${label} 🕐`);
+  // Send in chunks of 5 slots per message
+  const chunkSize = 5;
+  for (let i = 0; i < available.length; i += chunkSize) {
+    const group = available.slice(i, i + chunkSize);
+    const lines = group.map((s, idx) => `${i + idx + 1} · ${s.time}`);
+    await say(from, lines.join('\n'));
+  }
+  await say(from, 'השב במספר');
   updateSession(from, { step: 'awaiting_slot', data: { ...getSession(from).data, dateStr, available } });
-  return available;
 }
 
+async function confirmBooking(from, dateStr, time, name) {
+  const label = shortDate(dateStr);
+  await sayMany(from, [
+    '✅ נקבע!',
+    `${name} · ${label} · ${time}`,
+    'תזכורת שעה לפני 🔔',
+  ]);
+}
+
+// ─── Main handler ────────────────────────────────────────────────────────────
 export async function handleIncoming(from, text, sock) {
   const s = await getSettings();
   const t = text.trim();
-  const tLower = t.toLowerCase();
   const myPhone = phoneFromJid(from);
   const session = getSession(from);
 
-  // Global "back to menu" commands
-  if (/^(תפריט|menu|start|התחל|היי|הי|שלום|hi|hello|\?)$/i.test(t)) {
+  // Global menu triggers
+  if (/^(תפריט|menu|start|התחל|היי|הי|שלום|hi|hello|\?|תור)$/i.test(t)) {
     resetSession(from);
-    await sendMessage(from, await menuText());
-    return;
+    if (/^תור$/i.test(t)) return askDate(from);
+    return showMenu(from);
+  }
+  if (/^(חזרה|back)$/i.test(t)) {
+    resetSession(from);
+    return showMenu(from);
   }
 
-  if (/^(חזרה|back|ביטול פעולה)$/i.test(t)) {
-    resetSession(from);
-    await sendMessage(from, await menuText());
-    return;
-  }
-
-  // Menu numeric shortcuts (only when idle)
+  // Idle: menu numeric shortcuts
   if (session.step === 'idle') {
-    if (t === '1' || /^קביעת? תור$/i.test(t) || /^תור/i.test(t)) {
-      await sendDateOptions(from);
-      return;
-    }
-    if (t === '2' || /^(התורים שלי|תור שלי|מה יש לי)/i.test(t)) {
-      await showMyAppointments(from, myPhone);
-      return;
-    }
-    if (t === '3' || /^(בטל|ביטול|cancel)/i.test(t)) {
-      await startCancelFlow(from, myPhone);
-      return;
-    }
-    if (t === '4' || /^(שעות|פתיחה|hours)/i.test(t)) {
-      await sendMessage(from,
-        `🕘 שעות פתיחה:\n${s.openHour}:00 - ${s.closeHour}:00\n` +
-        `ימים: ${s.workDays.map(d => DAY_NAMES[d]).join(', ')}\n\n` +
-        `כתוב/י "1" לקביעת תור`);
-      return;
-    }
-    // Unknown input while idle
-    await sendMessage(from, await menuText());
-    return;
+    if (t === '1') return askDate(from);
+    if (t === '2') return showMyAppointments(from, myPhone);
+    if (t === '3') return startCancel(from, myPhone);
+    return showMenu(from);
   }
 
-  // Awaiting date selection
+  // Awaiting date
   if (session.step === 'awaiting_date') {
     const num = parseInt(t);
     const days = session.data.days || [];
     if (!num || num < 1 || num > days.length) {
-      await sendMessage(from, `אנא בחר/י מספר בין 1 ל-${days.length}, או "חזרה"`);
+      await say(from, `בחר מספר 1-${days.length}`);
       return;
     }
-    const chosen = days[num - 1];
-    await sendSlotOptions(from, chosen.dateStr);
-    return;
+    return askSlot(from, days[num - 1].dateStr);
   }
 
-  // Awaiting slot selection
+  // Awaiting slot
   if (session.step === 'awaiting_slot') {
     const num = parseInt(t);
     const available = session.data.available || [];
     if (!num || num < 1 || num > available.length) {
-      await sendMessage(from, `אנא בחר/י מספר בין 1 ל-${available.length}, או "חזרה"`);
+      await say(from, `בחר מספר 1-${available.length}`);
       return;
     }
     const chosenTime = available[num - 1].time;
     const dateStr = session.data.dateStr;
-    // Double-check availability (race condition safe)
     if (!(await isSlotAvailable(dateStr, chosenTime))) {
-      await sendMessage(from, `אופס, השעה ${chosenTime} כרגע נתפסה. בוא/י ננסה שוב:`);
-      await sendSlotOptions(from, dateStr);
-      return;
+      await say(from, 'השעה נתפסה 😕');
+      return askSlot(from, dateStr);
     }
     updateSession(from, { step: 'awaiting_name', data: { ...session.data, chosenTime } });
-    await sendMessage(from, `כמעט סיימנו! 🙌\nמה השם המלא שלך?`);
+    await say(from, 'מה השם שלך?');
     return;
   }
 
@@ -187,11 +239,14 @@ export async function handleIncoming(from, text, sock) {
   if (session.step === 'awaiting_name') {
     const name = t.slice(0, 60);
     if (name.length < 2) {
-      await sendMessage(from, `אנא כתוב/י שם מלא (לפחות 2 תווים)`);
+      await say(from, 'כתוב שם מלא בבקשה');
       return;
     }
     const { dateStr, chosenTime } = session.data;
-    // Book it
+    if (!(await isSlotAvailable(dateStr, chosenTime))) {
+      await say(from, 'השעה נתפסה בזמן שכתבת 😕');
+      return askSlot(from, dateStr);
+    }
     const appt = {
       id: crypto.randomBytes(6).toString('hex'),
       name,
@@ -203,26 +258,19 @@ export async function handleIncoming(from, text, sock) {
       createdAt: new Date().toISOString(),
       source: 'whatsapp-bot',
     };
-    if (!(await isSlotAvailable(dateStr, chosenTime))) {
-      await sendMessage(from, `אופס, השעה נתפסה בזמן שכתבת. בוא/י ננסה שוב:`);
-      await sendSlotOptions(from, dateStr);
-      return;
-    }
     const all = await getAppointments();
     all.push(appt);
     await saveAppointments(all);
     resetSession(from);
-    await sendMessage(from,
-      `✅ התור נקבע!\n\n` +
-      `👤 ${name}\n` +
-      `📅 ${formatDate(dateStr)}\n` +
-      `🕐 ${chosenTime}\n\n` +
-      `נשלח לך תזכורת שעה לפני התור 🔔\n` +
-      `לביטול: שלח/י "בטל"`);
-    // Notify barber
+    await confirmBooking(from, dateStr, chosenTime, name);
     if (s.barberPhone) {
-      try { await sendMessage(s.barberPhone,
-        `🆕 תור חדש (דרך הבוט)\n👤 ${name}\n📱 ${myPhone}\n📅 ${dateStr} ${chosenTime}`); } catch {}
+      try {
+        await sayMany(s.barberPhone, [
+          '🆕 תור חדש',
+          `${name} · ${myPhone}`,
+          `${shortDate(dateStr)} · ${chosenTime}`,
+        ]);
+      } catch {}
     }
     return;
   }
@@ -232,7 +280,7 @@ export async function handleIncoming(from, text, sock) {
     const num = parseInt(t);
     const mine = session.data.mine || [];
     if (!num || num < 1 || num > mine.length) {
-      await sendMessage(from, `אנא בחר/י מספר בין 1 ל-${mine.length}, או "חזרה"`);
+      await say(from, `בחר מספר 1-${mine.length}`);
       return;
     }
     const target = mine[num - 1];
@@ -244,18 +292,24 @@ export async function handleIncoming(from, text, sock) {
       await saveAppointments(all);
     }
     resetSession(from);
-    await sendMessage(from,
-      `❌ בוטל\nהתור ל-${formatDate(target.date)} בשעה ${target.time} בוטל.\n\n` +
-      `כתוב/י "1" לקביעת תור חדש`);
+    await sayMany(from, [
+      '❌ בוטל',
+      `${shortDate(target.date)} · ${target.time}`,
+      'שלח "1" לתור חדש',
+    ]);
     if (s.barberPhone) {
-      try { await sendMessage(s.barberPhone,
-        `❌ ביטול תור\n${target.name} (${target.phone})\n${target.date} ${target.time}`); } catch {}
+      try {
+        await sayMany(s.barberPhone, [
+          '❌ ביטול',
+          `${target.name} · ${target.phone}`,
+          `${target.date} · ${target.time}`,
+        ]);
+      } catch {}
     }
     return;
   }
 
-  // Fallback
-  await sendMessage(from, `לא הבנתי. שלח/י "תפריט" להתחלה.`);
+  await say(from, 'לא הבנתי. שלח "תפריט"');
 }
 
 async function showMyAppointments(from, myPhone) {
@@ -265,44 +319,55 @@ async function showMyAppointments(from, myPhone) {
     .filter(a => a.phone === myPhone && a.status !== 'canceled' && a.date >= today)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (!mine.length) {
-    await sendMessage(from, `אין לך תורים פעילים 📭\nכתוב/י "1" לקביעת תור`);
+    await sayMany(from, ['אין לך תורים 📭', 'שלח "1" לקבוע']);
     return;
   }
-  const list = mine.map(a => `📅 ${formatDate(a.date)} בשעה ${a.time}`).join('\n');
-  await sendMessage(from, `התורים שלך:\n${list}\n\nלביטול: שלח/י "3"`);
+  await say(from, 'התורים שלך 📋');
+  for (const a of mine) {
+    await say(from, `${shortDate(a.date)} · ${a.time}`);
+  }
+  await say(from, 'לביטול: שלח "3"');
 }
 
-async function startCancelFlow(from, myPhone) {
+async function startCancel(from, myPhone) {
   const all = await getAppointments();
   const today = new Date().toISOString().slice(0, 10);
   const mine = all
     .filter(a => a.phone === myPhone && a.status !== 'canceled' && a.date >= today)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (!mine.length) {
-    await sendMessage(from, `אין לך תור פעיל לביטול 📭`);
+    await say(from, 'אין לך תור לבטל 📭');
     return;
   }
   if (mine.length === 1) {
-    const t = mine[0];
+    const target = mine[0];
     const all2 = await getAppointments();
-    const idx = all2.findIndex(a => a.id === t.id);
+    const idx = all2.findIndex(a => a.id === target.id);
     if (idx >= 0) {
       all2[idx].status = 'canceled';
       all2[idx].canceledAt = new Date().toISOString();
       await saveAppointments(all2);
     }
-    await sendMessage(from,
-      `❌ בוטל\nהתור ל-${formatDate(t.date)} בשעה ${t.time} בוטל.\n\n` +
-      `כתוב/י "1" לקביעת תור חדש`);
+    await sayMany(from, [
+      '❌ בוטל',
+      `${shortDate(target.date)} · ${target.time}`,
+      'שלח "1" לתור חדש',
+    ]);
     const s = await getSettings();
     if (s.barberPhone) {
-      try { await sendMessage(s.barberPhone,
-        `❌ ביטול תור\n${t.name} (${t.phone})\n${t.date} ${t.time}`); } catch {}
+      try {
+        await sayMany(s.barberPhone, [
+          '❌ ביטול',
+          `${target.name} · ${target.phone}`,
+          `${target.date} · ${target.time}`,
+        ]);
+      } catch {}
     }
     return;
   }
-  // Multiple - ask which
-  const lines = mine.map((a, i) => `${i + 1}. ${formatDate(a.date)} ${a.time}`).join('\n');
+  await say(from, 'איזה לבטל?');
+  for (let i = 0; i < mine.length; i++) {
+    await say(from, `${i + 1} · ${shortDate(mine[i].date)} ${mine[i].time}`);
+  }
   updateSession(from, { step: 'awaiting_cancel', data: { mine } });
-  await sendMessage(from, `איזה תור לבטל?\n\n${lines}\n\n(השב/י במספר, או "חזרה")`);
 }
