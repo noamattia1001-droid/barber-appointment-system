@@ -6,8 +6,9 @@
     "date": "2026-08-20",
     "time": "15:00",
     "service": "תספורת",
-    "status": "confirmed",
+    "status": "canceled",
     "createdAt": "2026-08-19T08:16:10.176Z",
-    "source": "cloud-test"
+    "source": "cloud-test",
+    "canceledAt": "2026-08-19T08:16:38.026Z"
   }
 ]
