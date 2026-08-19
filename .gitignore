@@ -10,3 +10,6 @@ data/bot-videos/
 .DS_Store
 *.log
 .vercel/
+
+bin/
+scheduled/*.log
