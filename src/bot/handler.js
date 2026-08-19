@@ -1,6 +1,6 @@
 // Conversational booking bot — every message ≤ 10 words, chunked when longer.
 import crypto from 'crypto';
-import { getAppointments, saveAppointments, getSettings } from '../utils/store.js';
+import { getAppointments, saveAppointments, addAppointmentLocal, cancelAppointmentLocal, getSettings } from '../utils/store.js';
 import { generateSlots, isSlotAvailable } from '../booking/slots.js';
 import { sendMessage } from './whatsapp.js';
 
@@ -258,9 +258,7 @@ export async function handleIncoming(from, text, sock) {
       createdAt: new Date().toISOString(),
       source: 'whatsapp-bot',
     };
-    const all = await getAppointments();
-    all.push(appt);
-    await saveAppointments(all);
+    await addAppointmentLocal(appt);
     resetSession(from);
     await confirmBooking(from, dateStr, chosenTime, name);
     if (s.barberPhone) {
@@ -284,13 +282,7 @@ export async function handleIncoming(from, text, sock) {
       return;
     }
     const target = mine[num - 1];
-    const all = await getAppointments();
-    const idx = all.findIndex(a => a.id === target.id);
-    if (idx >= 0) {
-      all[idx].status = 'canceled';
-      all[idx].canceledAt = new Date().toISOString();
-      await saveAppointments(all);
-    }
+    await cancelAppointmentLocal(target.id, myPhone);
     resetSession(from);
     await sayMany(from, [
       '❌ בוטל',
@@ -341,13 +333,7 @@ async function startCancel(from, myPhone) {
   }
   if (mine.length === 1) {
     const target = mine[0];
-    const all2 = await getAppointments();
-    const idx = all2.findIndex(a => a.id === target.id);
-    if (idx >= 0) {
-      all2[idx].status = 'canceled';
-      all2[idx].canceledAt = new Date().toISOString();
-      await saveAppointments(all2);
-    }
+    await cancelAppointmentLocal(target.id, myPhone);
     await sayMany(from, [
       '❌ בוטל',
       `${shortDate(target.date)} · ${target.time}`,
